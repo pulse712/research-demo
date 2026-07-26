@@ -532,6 +532,18 @@ textarea:focus {
   white-space: nowrap;
 }
 
+.amount-checking {
+  color: #334155;
+  font-style: italic;
+  font-size: 11px;
+  animation: pulse-text 1s ease-in-out infinite;
+}
+
+@keyframes pulse-text {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
 .amount-zero {
   color: #334155;
 }

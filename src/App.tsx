@@ -351,10 +351,16 @@ export default function App() {
                                 : "—"}
                             </td>
                             <td className="col-amount">
-                              <span className={b.funded ? "amount-funded" : "amount-zero"}>
-                                {parseFloat(b.balance).toFixed(b.chain.symbol === "BTC" ? 8 : 6)}
-                              </span>
-                              <span className="amount-symbol"> {b.chain.symbol}</span>
+                              {b.balance === "..." ? (
+                                <span className="amount-checking">checking…</span>
+                              ) : (
+                                <>
+                                  <span className={b.funded ? "amount-funded" : "amount-zero"}>
+                                    {parseFloat(b.balance).toFixed(b.chain.symbol === "BTC" ? 8 : 6)}
+                                  </span>
+                                  <span className="amount-symbol"> {b.chain.symbol}</span>
+                                </>
+                              )}
                             </td>
                           </tr>
                         ))}
