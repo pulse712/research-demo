@@ -546,7 +546,18 @@ textarea:focus {
   font-size: 10px;
 }
 
-/* ── Scanning Indicator ─────────────────────────────────────────── */
+.scanned-count {
+  font-size: 13px;
+  color: #64748b;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 20px;
+  padding: 3px 12px;
+}
+
+.scanned-count strong {
+  color: #e2e8f0;
+}
 .scanning-indicator {
   background: #0d1f16;
   border: 1px solid #22c55e44;

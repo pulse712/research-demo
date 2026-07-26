@@ -260,6 +260,9 @@ export default function App() {
               <div className="results-count">
                 {store.results.length}/{store.allResults.length}
               </div>
+              <div className="scanned-count">
+                🔎 <strong>{store.attempts.toLocaleString()}</strong> seeds scanned
+              </div>
               <div className="filters">
                 <select value={store.filterChain} onChange={(e) => store.setFilterChain(e.target.value)}>
                   <option value="all">All chains</option>
