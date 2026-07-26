@@ -279,6 +279,28 @@ export default function App() {
               </div>
             </div>
 
+            <div className="results-summary">
+              <div className="summary-item">
+                <span className="summary-num">{store.attempts.toLocaleString()}</span>
+                <span className="summary-label">Seeds Created</span>
+              </div>
+              <div className="summary-divider" />
+              <div className="summary-item">
+                <span className="summary-num">{store.allResults.length.toLocaleString()}</span>
+                <span className="summary-label">Checked</span>
+              </div>
+              <div className="summary-divider" />
+              <div className="summary-item funded-summary">
+                <span className="summary-num">{store.fundedCount.toLocaleString()}</span>
+                <span className="summary-label">Funded</span>
+              </div>
+              <div className="summary-divider" />
+              <div className="summary-item">
+                <span className="summary-num">{store.attemptsPerSec.toFixed(2)}</span>
+                <span className="summary-label">Seeds / sec</span>
+              </div>
+            </div>
+
             <div className="results-list">
               <ScanningIndicator isScanning={store.isScanning} />
               {store.results.length === 0 ? (
