@@ -56,7 +56,7 @@ export function useStore() {
   const [status, setStatus] = useState<"idle" | "scanning" | "stopped">("idle");
 
   const [batchSize, setBatchSize] = useState(persisted.batchSize);
-  const [concurrency, setConcurrency] = useState(persisted.concurrency);
+  const [concurrency, setConcurrency] = useState(Math.min(persisted.concurrency, 7));
   const [stopAfterAttempts, setStopAfterAttempts] = useState<number | "">(persisted.stopAfterAttempts);
   const [stopWhenFunded, setStopWhenFunded] = useState<number | "">(persisted.stopWhenFunded);
   const [autoExport, setAutoExport] = useState(persisted.autoExport);
@@ -69,6 +69,7 @@ export function useStore() {
   const [fundedOnly, setFundedOnly] = useState(false);
 
   const scanningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const attemptsRef = useRef(0);
   const fundedRef = useRef(0);
   const scanStartRef = useRef<number>(0);
@@ -104,44 +105,49 @@ export function useStore() {
     }
   }, []);
 
-  const runBatch = useCallback(async (size: number) => {
-    // Process one wallet at a time, yielding between each to keep UI responsive
+  const runBatch = useCallback(async (size: number, signal: AbortSignal) => {
     for (let i = 0; i < size; i++) {
-      if (!scanningRef.current && size > 1) break; // respect stop during auto-scan
-      await yieldToMain(); // yield before each derivation so browser can paint
+      if (signal.aborted) break;
+      await yieldToMain();
+      if (signal.aborted) break;
       const { mnemonic, evmAddress, solAddress, btcAddress } = generateWallet();
-      const result = await checkAddress(mnemonic, { evmAddress, solAddress, btcAddress }, concurrency);
-      addResult(result);
+      const result = await checkAddress(mnemonic, { evmAddress, solAddress, btcAddress }, concurrency, signal);
+      if (result) addResult(result);
     }
   }, [concurrency, addResult]);
 
   const checkBatch = useCallback(async () => {
+    const controller = new AbortController();
+    abortRef.current = controller;
     setStatus("scanning");
-    await runBatch(batchSize);
+    await runBatch(batchSize, controller.signal);
     setStatus("idle");
   }, [batchSize, runBatch]);
 
   const startAutoScan = useCallback(async () => {
     if (scanningRef.current) return;
+    // Create a fresh AbortController for this scan session
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const signal = controller.signal;
+
     scanningRef.current = true;
     setIsScanning(true);
     setStatus("scanning");
     scanStartRef.current = Date.now();
 
-    // Yield immediately so the button click paints before any work starts
     await yieldToMain();
 
-    while (scanningRef.current) {
-      await runBatch(batchSize);
+    while (!signal.aborted) {
+      await runBatch(batchSize, signal);
+      if (signal.aborted) break;
 
       const shouldStopAttempts =
         stopAfterAttempts !== "" && attemptsRef.current >= stopAfterAttempts;
       const shouldStopFunded =
         stopWhenFunded !== "" && fundedRef.current >= stopWhenFunded;
 
-      if (shouldStopAttempts || shouldStopFunded) {
-        break;
-      }
+      if (shouldStopAttempts || shouldStopFunded) break;
     }
 
     scanningRef.current = false;
@@ -151,6 +157,7 @@ export function useStore() {
   }, [batchSize, stopAfterAttempts, stopWhenFunded, runBatch]);
 
   const stopScan = useCallback(() => {
+    abortRef.current?.abort();   // cancels all in-flight RPC requests immediately
     scanningRef.current = false;
   }, []);
 
@@ -164,14 +171,17 @@ export function useStore() {
     totalAttemptsRef.current = 0;
     scanStartRef.current = 0;
     setAttemptsPerSec(0);
+    setIsScanning(false);
     setStatus("idle");
   }, [stopScan]);
 
   const checkManual = useCallback(async (mnemonic: string) => {
     const wallet = walletFromMnemonic(mnemonic);
     if (!wallet) return null;
-    const result = await checkAddress(mnemonic, wallet, concurrency);
-    addResult(result);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const result = await checkAddress(mnemonic, wallet, concurrency, controller.signal);
+    if (result) addResult(result);
     return result;
   }, [concurrency, addResult]);
 

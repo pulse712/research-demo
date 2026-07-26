@@ -423,14 +423,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
-}
-
-.result-address {
-  font-family: monospace;
-  font-size: 13px;
-  color: #6366f1;
-  font-weight: 600;
+  margin-bottom: 8px;
 }
 
 .result-time {
@@ -448,39 +441,200 @@ textarea:focus {
   border-radius: 20px;
 }
 
-.result-mnemonic {
+.empty-badge {
+  font-size: 11px;
+  color: #334155;
+}
+
+/* Seed phrase display */
+.result-seed-label {
+  font-size: 10px;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+
+.result-seed {
+  font-family: monospace;
+  font-size: 12px;
+  color: #94a3b8;
+  background: #0a0d14;
+  border: 1px solid #1e293b;
+  border-radius: 5px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  word-break: break-word;
+  line-height: 1.6;
+}
+
+/* Chain balance table */
+.result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.result-table thead tr {
+  border-bottom: 1px solid #1e293b;
+}
+
+.result-table th {
+  text-align: left;
+  color: #475569;
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 4px 6px 6px;
+}
+
+.result-table td {
+  padding: 5px 6px;
+  vertical-align: middle;
+  border-bottom: 1px solid #0f1117;
+  color: #64748b;
+}
+
+.result-table tr:last-child td {
+  border-bottom: none;
+}
+
+.result-table tr.row-funded td {
+  background: #0d1f1688;
+  color: #86efac;
+}
+
+.col-chain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: #94a3b8 !important;
+  font-weight: 500;
+}
+
+.chain-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.col-addr {
   font-family: monospace;
   font-size: 11px;
   color: #475569;
+}
+
+.col-amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.amount-zero {
+  color: #334155;
+}
+
+.amount-funded {
+  color: #22c55e;
+  font-weight: 700;
+}
+
+.amount-symbol {
+  color: #475569;
+  font-size: 10px;
+}
+
+/* ── Scanning Indicator ─────────────────────────────────────────── */
+.scanning-indicator {
+  background: #0d1f16;
+  border: 1px solid #22c55e44;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 10px;
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.scanning-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
+}
+
+.scanning-pulse {
+  width: 8px;
+  height: 8px;
+  background: #22c55e;
+  border-radius: 50%;
+  display: inline-block;
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.4; transform: scale(0.7); }
+}
+
+.scanning-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #22c55e;
+  letter-spacing: 0.5px;
+}
+
+.scanning-seed {
+  font-family: monospace;
+  font-size: 11px;
+  color: #475569;
+  margin-bottom: 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  background: #0f1117;
+  border-radius: 4px;
+  padding: 6px 8px;
 }
 
-.result-mnemonic:hover {
-  white-space: normal;
-  word-break: break-word;
-  color: #64748b;
-}
-
-.result-balances {
+.scanning-chains {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 5px;
 }
 
-.chain-badge {
-  background: #1e293b;
-  border: 1px solid #2d3147;
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 11px;
-  color: #64748b;
+.scanning-chain-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
 }
 
-.chain-badge.funded {
-  background: #14532d;
-  border-color: #22c55e;
-  color: #86efac;
+.scanning-chain-name {
+  width: 90px;
+  color: #94a3b8;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.scanning-chain-spinner {
+  color: #6366f1;
+  font-size: 14px;
+  display: inline-block;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.scanning-chain-status {
+  color: #475569;
+  font-size: 11px;
 }
