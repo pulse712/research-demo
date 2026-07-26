@@ -1,0 +1,261 @@
+import { useState } from "react";
+import { useStore } from "./useStore";
+import { exportCSV, exportJSON } from "./export";
+import { CHAINS } from "./chains";
+import "./App.css";
+
+export default function App() {
+  const store = useStore();
+  const [manualSeed, setManualSeed] = useState("");
+  const [manualChecking, setManualChecking] = useState(false);
+  const [manualError, setManualError] = useState("");
+  const [customBatch, setCustomBatch] = useState(100);
+
+  async function handleManualCheck() {
+    setManualError("");
+    if (!manualSeed.trim()) return;
+    setManualChecking(true);
+    const result = await store.checkManual(manualSeed);
+    setManualChecking(false);
+    if (!result) setManualError("Invalid mnemonic phrase.");
+  }
+
+  function handleExport(format: "csv" | "json") {
+    if (format === "csv") exportCSV(store.allResults);
+    else exportJSON(store.allResults);
+  }
+
+  const statusColor =
+    store.status === "scanning" ? "#22c55e" :
+    store.status === "stopped" ? "#f59e0b" : "#6b7280";
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="header-title">
+          <span className="header-icon">🔍</span>
+          <h1>Research-Demo</h1>
+          <span className="header-badge">Educational key-space demo</span>
+        </div>
+        <div className="stats-bar">
+          <div className="stat">
+            <span className="stat-label">Status</span>
+            <span className="stat-value" style={{ color: statusColor, textTransform: "capitalize" }}>
+              {store.status}
+            </span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Attempts</span>
+            <span className="stat-value">{store.attempts.toLocaleString()}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Funded found</span>
+            <span className="stat-value funded">{store.fundedCount}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Attempts / sec</span>
+            <span className="stat-value">{store.attemptsPerSec.toFixed(2)}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Chains</span>
+            <span className="stat-value">{CHAINS.length}</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="main-grid">
+        {/* LEFT PANEL — Controls */}
+        <aside className="controls-panel">
+          <section className="card">
+            <h2>⚙️ Generate</h2>
+
+            <div className="field-row">
+              <label>Batch size</label>
+              <div className="batch-buttons">
+                {[1, 10, 50].map((n) => (
+                  <button key={n} className={`btn-sm ${store.batchSize === n ? "active" : ""}`}
+                    onClick={() => store.setBatchSize(n)}>+{n}</button>
+                ))}
+                <button className={`btn-sm ${store.batchSize === 100 ? "active" : ""}`}
+                  onClick={() => store.setBatchSize(100)}>100</button>
+                <div className="custom-batch">
+                  <input type="number" min={1} max={500} value={customBatch}
+                    onChange={(e) => setCustomBatch(Math.max(1, +e.target.value))} />
+                  <button className="btn-sm" onClick={() => store.setBatchSize(customBatch)}>
+                    +{customBatch}
+                  </button>
+                </div>
+              </div>
+              <p className="hint">Current batch: <strong>{store.batchSize}</strong></p>
+            </div>
+
+            <div className="field-row">
+              <label>Concurrency (parallel checks)</label>
+              <input type="range" min={1} max={20} value={store.concurrency}
+                onChange={(e) => store.setConcurrency(+e.target.value)} />
+              <span className="range-val">{store.concurrency}</span>
+              <p className="hint">1–20. Higher = faster but more likely to hit RPC rate-limits.</p>
+            </div>
+
+            <div className="field-row">
+              <label>Stop after attempts</label>
+              <input type="number" min={1} placeholder="Leave empty = indefinite"
+                value={store.stopAfterAttempts}
+                onChange={(e) => store.setStopAfterAttempts(e.target.value === "" ? "" : +e.target.value)} />
+            </div>
+
+            <div className="field-row">
+              <label>Stop when funded reaches</label>
+              <input type="number" min={1} placeholder="Leave empty = indefinite"
+                value={store.stopWhenFunded}
+                onChange={(e) => store.setStopWhenFunded(e.target.value === "" ? "" : +e.target.value)} />
+            </div>
+
+            <div className="field-row">
+              <label>Export format</label>
+              <div className="toggle-group">
+                {(["csv", "json"] as const).map((f) => (
+                  <button key={f} className={`btn-sm ${store.exportFormat === f ? "active" : ""}`}
+                    onClick={() => store.setExportFormat(f)}>{f.toUpperCase()}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="action-buttons">
+              <button className="btn btn-primary" onClick={store.checkBatch} disabled={store.isScanning}>
+                Check batch
+              </button>
+              {!store.isScanning ? (
+                <button className="btn btn-success" onClick={store.startAutoScan}>
+                  Auto-scan
+                </button>
+              ) : (
+                <button className="btn btn-danger" onClick={store.stopScan}>
+                  Stop
+                </button>
+              )}
+              <button className="btn btn-secondary" onClick={store.reset}>
+                Reset
+              </button>
+            </div>
+
+            <div className="export-row">
+              <button className="btn btn-outline" onClick={() => handleExport("csv")}
+                disabled={store.allResults.length === 0}>
+                Export CSV
+              </button>
+              <button className="btn btn-outline" onClick={() => handleExport("json")}
+                disabled={store.allResults.length === 0}>
+                Export JSON
+              </button>
+            </div>
+          </section>
+
+          {/* Manual check */}
+          <section className="card">
+            <h2>🔑 Check existing seed phrase</h2>
+            <textarea
+              rows={3}
+              placeholder="Enter 12 or 24 word mnemonic..."
+              value={manualSeed}
+              onChange={(e) => setManualSeed(e.target.value)}
+            />
+            {manualError && <p className="error">{manualError}</p>}
+            <div className="action-buttons">
+              <button className="btn btn-primary" onClick={handleManualCheck}
+                disabled={manualChecking || !manualSeed.trim()}>
+                {manualChecking ? "Checking…" : "Check across all chains"}
+              </button>
+              <button className="btn btn-secondary" onClick={() => { setManualSeed(""); setManualError(""); }}>
+                Clear
+              </button>
+            </div>
+            <p className="hint warning">⚠️ Processed locally in your browser. Never paste a seed holding real funds.</p>
+          </section>
+
+          {/* Key space info */}
+          <section className="card keyspace">
+            <h2>🌌 The 2²⁵⁶ key space</h2>
+            <p>Every Ethereum private key is one of <strong>2²⁵⁶</strong> possibilities. That's:</p>
+            <div className="keyspace-num">
+              115,792,089,237,316,195,423,570,985,008,687,907,853,<br />
+              269,984,665,640,564,039,457,584,007,913,129,639,936
+            </div>
+            <div className="keyspace-compare">
+              <div><span>Total keys</span><strong>2²⁵⁶ ≈ 1.16 × 10⁷⁷</strong></div>
+              <div><span>Atoms in universe</span><strong>≈ 10⁸⁰</strong></div>
+              {store.attemptsPerSec > 0 && (
+                <div>
+                  <span>Time to scan all keys at current rate</span>
+                  <strong>∞ (heat death of universe)</strong>
+                </div>
+              )}
+            </div>
+          </section>
+        </aside>
+
+        {/* RIGHT PANEL — Results */}
+        <main className="results-panel">
+          <section className="card">
+            <div className="results-header">
+              <h2>📊 Results</h2>
+              <div className="results-count">
+                {store.results.length}/{store.allResults.length}
+              </div>
+              <div className="filters">
+                <select value={store.filterChain} onChange={(e) => store.setFilterChain(e.target.value)}>
+                  <option value="all">All chains</option>
+                  {CHAINS.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </select>
+                <button className={`btn-sm ${store.sortNewest ? "active" : ""}`}
+                  onClick={() => store.setSortNewest(!store.sortNewest)}>
+                  Sort: {store.sortNewest ? "Newest" : "Oldest"}
+                </button>
+                <button className={`btn-sm ${store.fundedOnly ? "active funded-btn" : ""}`}
+                  onClick={() => store.setFundedOnly(!store.fundedOnly)}>
+                  Funded only
+                </button>
+              </div>
+            </div>
+
+            <div className="results-list">
+              {store.results.length === 0 ? (
+                <div className="empty-state">
+                  {store.allResults.length === 0
+                    ? "No seeds yet. Start scanning or check a seed manually."
+                    : "No results match your filters."}
+                </div>
+              ) : (
+                store.results.map((r) => (
+                  <div key={r.id} className={`result-card ${r.funded ? "funded" : ""}`}>
+                    <div className="result-top">
+                      <span className="result-address" title={r.address}>
+                        {r.address.slice(0, 10)}…{r.address.slice(-8)}
+                      </span>
+                      <span className="result-time">
+                        {new Date(r.timestamp).toLocaleTimeString()}
+                      </span>
+                      {r.funded && <span className="funded-badge">💰 FUNDED</span>}
+                    </div>
+                    <div className="result-mnemonic" title={r.mnemonic}>
+                      {r.mnemonic}
+                    </div>
+                    <div className="result-balances">
+                      {r.balances.map((b) => (
+                        <span key={b.chain.id}
+                          className={`chain-badge ${b.funded ? "funded" : ""}`}
+                          title={`${b.chain.name} — ${b.address}\n${b.balance} ${b.chain.symbol}`}>
+                          {b.chain.name.split(" ")[0]}: {parseFloat(b.balance).toFixed(4)} {b.chain.symbol}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
+}
