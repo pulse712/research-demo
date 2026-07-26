@@ -1,6 +1,18 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, startTransition } from "react";
 import type { ScanResult } from "./scanner";
 import { generateWallet, checkAddress, walletFromMnemonic } from "./scanner";
+
+/** Yield to the browser event loop — prevents blocking INP */
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof scheduler !== "undefined" && "yield" in scheduler) {
+      // Use Scheduler API if available (Chrome 115+)
+      (scheduler as { yield: () => Promise<void> }).yield().then(resolve);
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
 
 
 const STORAGE_KEY = "seed_scanner_state";
@@ -79,7 +91,10 @@ export function useStore() {
   }, []);
 
   const addResult = useCallback((result: ScanResult) => {
-    setResults((prev) => [result, ...prev]);
+    // Use startTransition so result renders don't block interaction paint
+    startTransition(() => {
+      setResults((prev) => [result, ...prev]);
+    });
     attemptsRef.current += 1;
     totalAttemptsRef.current += 1;
     setAttempts(attemptsRef.current);
@@ -90,13 +105,14 @@ export function useStore() {
   }, []);
 
   const runBatch = useCallback(async (size: number) => {
-    const wallets = Array.from({ length: size }, () => generateWallet());
-    await Promise.all(
-      wallets.map(async ({ mnemonic, evmAddress, solAddress, btcAddress }) => {
-        const result = await checkAddress(mnemonic, { evmAddress, solAddress, btcAddress }, concurrency);
-        addResult(result);
-      })
-    );
+    // Process one wallet at a time, yielding between each to keep UI responsive
+    for (let i = 0; i < size; i++) {
+      if (!scanningRef.current && size > 1) break; // respect stop during auto-scan
+      await yieldToMain(); // yield before each derivation so browser can paint
+      const { mnemonic, evmAddress, solAddress, btcAddress } = generateWallet();
+      const result = await checkAddress(mnemonic, { evmAddress, solAddress, btcAddress }, concurrency);
+      addResult(result);
+    }
   }, [concurrency, addResult]);
 
   const checkBatch = useCallback(async () => {
@@ -112,6 +128,9 @@ export function useStore() {
     setStatus("scanning");
     scanStartRef.current = Date.now();
 
+    // Yield immediately so the button click paints before any work starts
+    await yieldToMain();
+
     while (scanningRef.current) {
       await runBatch(batchSize);
 
@@ -123,8 +142,6 @@ export function useStore() {
       if (shouldStopAttempts || shouldStopFunded) {
         break;
       }
-      // Small yield to avoid blocking UI
-      await new Promise((r) => setTimeout(r, 10));
     }
 
     scanningRef.current = false;
