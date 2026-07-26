@@ -68,7 +68,6 @@ export default function App() {
   const [manualChecking, setManualChecking] = useState(false);
   const [manualError, setManualError] = useState("");
   const [customBatch, setCustomBatch] = useState(100);
-
   async function handleManualCheck() {
     setManualError("");
     if (!manualSeed.trim()) return;
