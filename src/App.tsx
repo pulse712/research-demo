@@ -151,7 +151,7 @@ export default function App() {
               <input type="range" min={1} max={7} value={store.concurrency}
                 onChange={(e) => store.setConcurrency(+e.target.value)} />
               <span className="range-val">{store.concurrency}</span>
-              <p className="hint">1–7 (one per chain). Higher = faster but more likely to hit RPC rate-limits.</p>
+              <p className="hint">Max seeds checked in parallel (1–7). Higher = faster but more likely to hit RPC rate-limits.</p>
             </div>
 
             <div className="field-row">
