@@ -4,26 +4,20 @@ import { exportCSV, exportJSON } from "./export";
 import { CHAINS } from "./chains";
 import "./App.css";
 
-/** Animated live scan indicator shown at the top of results while scanning */
-function ScanningIndicator({ isScanning }: { isScanning: boolean }) {
-  const [currentSeed, setCurrentSeed] = useState("");
+/** Live scan indicator — shows the real seed currently being checked */
+function ScanningIndicator({
+  isScanning,
+  latestSeed,
+}: {
+  isScanning: boolean;
+  latestSeed: string | null;
+}) {
   const [dotCount, setDotCount] = useState(1);
 
   useEffect(() => {
     if (!isScanning) return;
-    // Animate dots
     const dotTimer = setInterval(() => setDotCount((d) => (d % 3) + 1), 500);
-    // Simulate a "currently checking" seed phrase cycling through random words
-    const words = ["abandon","ability","able","about","above","absent","absorb","abstract",
-      "absurd","abuse","access","accident","account","accuse","achieve","acid","acoustic",
-      "acquire","across","act","action","actor","actress","actual","adapt","add","addict",
-      "address","adjust","admit","adult","advance","advice","aerobic","afford","afraid",
-      "again","agent","agree","ahead","aim","air","airport","aisle","alarm","album"];
-    const randomSeed = () =>
-      Array.from({ length: 12 }, () => words[Math.floor(Math.random() * words.length)]).join(" ");
-    setCurrentSeed(randomSeed());
-    const seedTimer = setInterval(() => setCurrentSeed(randomSeed()), 800);
-    return () => { clearInterval(dotTimer); clearInterval(seedTimer); };
+    return () => clearInterval(dotTimer);
   }, [isScanning]);
 
   if (!isScanning) return null;
@@ -34,7 +28,10 @@ function ScanningIndicator({ isScanning }: { isScanning: boolean }) {
         <span className="scanning-pulse" />
         <span className="scanning-title">Scanning{".".repeat(dotCount)}</span>
       </div>
-      <div className="scanning-seed">{currentSeed}</div>
+      <div className="scanning-seed-label">Latest seed checked</div>
+      <div className="scanning-seed">
+        {latestSeed ?? "Generating first seed…"}
+      </div>
       <div className="scanning-chains">
         {CHAINS.map((c, i) => (
           <div key={c.id} className="scanning-chain-row">
@@ -68,6 +65,7 @@ export default function App() {
   const [manualChecking, setManualChecking] = useState(false);
   const [manualError, setManualError] = useState("");
   const [customBatch, setCustomBatch] = useState(100);
+  const [telegramTesting, setTelegramTesting] = useState(false);
   async function handleManualCheck() {
     setManualError("");
     if (!manualSeed.trim()) return;
@@ -80,6 +78,12 @@ export default function App() {
   function handleExport(format: "csv" | "json") {
     if (format === "csv") exportCSV(store.allResults);
     else exportJSON(store.allResults);
+  }
+
+  async function handleTelegramTest() {
+    setTelegramTesting(true);
+    await store.testTelegram();
+    setTelegramTesting(false);
   }
 
   const statusColor =
@@ -208,6 +212,105 @@ export default function App() {
             </div>
           </section>
 
+          {/* Telegram notifications */}
+          <section className="card">
+            <h2>📬 Telegram alerts</h2>
+
+            <div className="field-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={store.telegramEnabled}
+                  onChange={(e) => store.setTelegramEnabled(e.target.checked)}
+                />
+                Enable Telegram notifications
+              </label>
+            </div>
+
+            <div className="field-row">
+              <label>Bot token</label>
+              <input
+                type="password"
+                placeholder="123456789:ABCdefGHI..."
+                value={store.telegramBotToken}
+                onChange={(e) => store.setTelegramBotToken(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+
+            <div className="field-row">
+              <label>Chat ID</label>
+              <input
+                type="text"
+                placeholder="e.g. 123456789 or -100..."
+                value={store.telegramChatId}
+                onChange={(e) => store.setTelegramChatId(e.target.value)}
+              />
+              <p className="hint">Message your bot, then open <code>api.telegram.org/bot&lt;token&gt;/getUpdates</code> to find your chat ID.</p>
+            </div>
+
+            <div className="field-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={store.telegramPeriodicReports}
+                  onChange={(e) => store.setTelegramPeriodicReports(e.target.checked)}
+                />
+                Send scan summary every minute
+              </label>
+            </div>
+
+            {store.telegramPeriodicReports && (
+              <div className="field-row">
+                <label>Report interval (seconds)</label>
+                <input
+                  type="number"
+                  min={30}
+                  max={3600}
+                  value={store.telegramReportIntervalSec}
+                  onChange={(e) => store.setTelegramReportIntervalSec(Math.max(30, +e.target.value || 60))}
+                />
+                <p className="hint">Default: 60 seconds (1 minute). Sends stats + recent scan results automatically.</p>
+              </div>
+            )}
+
+            <div className="field-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={store.telegramNotifyFunded}
+                  onChange={(e) => store.setTelegramNotifyFunded(e.target.checked)}
+                />
+                Instant alert when a funded wallet is found
+              </label>
+            </div>
+
+            <div className="action-buttons">
+              <button
+                className="btn btn-primary"
+                onClick={handleTelegramTest}
+                disabled={telegramTesting || !store.telegramBotToken.trim() || !store.telegramChatId.trim()}
+              >
+                {telegramTesting ? "Sending…" : "Send test message"}
+              </button>
+              <button
+                className="btn btn-outline"
+                onClick={store.sendPeriodicReport}
+                disabled={!store.telegramBotToken.trim() || !store.telegramChatId.trim()}
+              >
+                Send report now
+              </button>
+            </div>
+
+            {store.telegramStatus && (
+              <p className={store.telegramStatus.startsWith("Test message") ? "hint success" : "error"}>
+                {store.telegramStatus}
+              </p>
+            )}
+
+            <p className="hint warning">⚠️ Keep this browser tab open while scanning. Reports run on a timer in the app. Run via <code>npm run dev</code> (proxy required).</p>
+          </section>
+
           {/* Manual check */}
           <section className="card">
             <h2>🔑 Check existing seed phrase</h2>
@@ -301,7 +404,10 @@ export default function App() {
             </div>
 
             <div className="results-list">
-              <ScanningIndicator isScanning={store.isScanning} />
+              <ScanningIndicator
+                isScanning={store.isScanning}
+                latestSeed={store.allResults[0]?.mnemonic ?? null}
+              />
               {store.results.length === 0 ? (
                 <div className="empty-state">
                   {store.isScanning

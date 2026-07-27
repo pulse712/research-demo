@@ -10,4 +10,22 @@ export default defineConfig({
       globals: { Buffer: true, global: true, process: true },
     }),
   ],
+  server: {
+    proxy: {
+      '/api/telegram': {
+        target: 'https://api.telegram.org',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/telegram/, ''),
+      },
+    },
+  },
+  preview: {
+    proxy: {
+      '/api/telegram': {
+        target: 'https://api.telegram.org',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/telegram/, ''),
+      },
+    },
+  },
 })

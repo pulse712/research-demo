@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import type { ScanResult, ChainBalance, WalletAddresses } from "./scanner";
 import { generateWallet, walletFromMnemonic, checkAllChains } from "./scanner";
 import { CHAINS } from "./chains";
+import { sendTelegramMessage, formatFundedAlert, formatTestMessage, formatScanSummary } from "./telegram";
 
 const STORAGE_KEY = "seed_scanner_v2";
 const MAX_RESULTS = 500;
@@ -12,11 +13,47 @@ interface PersistedState {
   stopAfterAttempts: number | "";
   stopWhenFunded: number | "";
   exportFormat: "csv" | "json";
+  telegramEnabled: boolean;
+  telegramBotToken: string;
+  telegramChatId: string;
+  telegramNotifyFunded: boolean;
+  telegramPeriodicReports: boolean;
+  telegramReportIntervalSec: number;
 }
 
 function loadState(): PersistedState {
-  try { const r = localStorage.getItem(STORAGE_KEY); if (r) return JSON.parse(r); } catch {}
-  return { batchSize: 1, concurrency: 7, stopAfterAttempts: "", stopWhenFunded: "", exportFormat: "csv" };
+  try {
+    const r = localStorage.getItem(STORAGE_KEY);
+    if (r) {
+      const parsed = JSON.parse(r) as Partial<PersistedState>;
+      return {
+        batchSize: parsed.batchSize ?? 1,
+        concurrency: parsed.concurrency ?? 7,
+        stopAfterAttempts: parsed.stopAfterAttempts ?? "",
+        stopWhenFunded: parsed.stopWhenFunded ?? "",
+        exportFormat: parsed.exportFormat ?? "csv",
+        telegramEnabled: parsed.telegramEnabled ?? false,
+        telegramBotToken: parsed.telegramBotToken ?? "",
+        telegramChatId: parsed.telegramChatId ?? "",
+        telegramNotifyFunded: parsed.telegramNotifyFunded ?? true,
+        telegramPeriodicReports: parsed.telegramPeriodicReports ?? false,
+        telegramReportIntervalSec: parsed.telegramReportIntervalSec ?? 60,
+      };
+    }
+  } catch {}
+  return {
+    batchSize: 1,
+    concurrency: 7,
+    stopAfterAttempts: "",
+    stopWhenFunded: "",
+    exportFormat: "csv",
+    telegramEnabled: false,
+    telegramBotToken: "",
+    telegramChatId: "",
+    telegramNotifyFunded: true,
+    telegramPeriodicReports: false,
+    telegramReportIntervalSec: 60,
+  };
 }
 
 function makeEmptyResult(
@@ -72,6 +109,14 @@ export function useStore() {
   const [stopWhenFunded, setStopWhenFunded]       = useState<number | "">(persisted.stopWhenFunded);
   const [exportFormat, setExportFormat]       = useState<"csv" | "json">(persisted.exportFormat);
 
+  const [telegramEnabled, setTelegramEnabled] = useState(persisted.telegramEnabled);
+  const [telegramBotToken, setTelegramBotToken] = useState(persisted.telegramBotToken);
+  const [telegramChatId, setTelegramChatId]   = useState(persisted.telegramChatId);
+  const [telegramNotifyFunded, setTelegramNotifyFunded] = useState(persisted.telegramNotifyFunded);
+  const [telegramPeriodicReports, setTelegramPeriodicReports] = useState(persisted.telegramPeriodicReports);
+  const [telegramReportIntervalSec, setTelegramReportIntervalSec] = useState(persisted.telegramReportIntervalSec);
+  const [telegramStatus, setTelegramStatus]   = useState("");
+
   const [filterChain, setFilterChain]         = useState("all");
   const [sortNewest, setSortNewest]           = useState(true);
   const [fundedOnly, setFundedOnly]           = useState(false);
@@ -83,19 +128,117 @@ export function useStore() {
   const attemptsRef         = useRef(0);
   const fundedRef           = useRef(0);
   const fundedResultIdsRef  = useRef(new Set<string>());
+  const telegramNotifiedIdsRef = useRef(new Set<string>());
+  const lastReportAttemptsRef = useRef(0);
+  const lastReportFundedRef = useRef(0);
+  const resultsRef = useRef<ScanResult[]>([]);
+  const attemptsPerSecRef = useRef(0);
+  const statusRef = useRef(status);
   const scanStartRef        = useRef(0);
   const scanGenerationRef   = useRef(0);
   const concurrencyRef      = useRef(concurrency);
   const stopAfterAttemptsRef = useRef(stopAfterAttempts);
   const stopWhenFundedRef   = useRef(stopWhenFunded);
+  const telegramRef = useRef({
+    enabled: telegramEnabled,
+    botToken: telegramBotToken,
+    chatId: telegramChatId,
+    notifyFunded: telegramNotifyFunded,
+    periodicReports: telegramPeriodicReports,
+  });
 
+  useEffect(() => { resultsRef.current = results; }, [results]);
+  useEffect(() => { attemptsPerSecRef.current = attemptsPerSec; }, [attemptsPerSec]);
+  useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => { concurrencyRef.current = concurrency; }, [concurrency]);
   useEffect(() => { stopAfterAttemptsRef.current = stopAfterAttempts; }, [stopAfterAttempts]);
   useEffect(() => { stopWhenFundedRef.current = stopWhenFunded; }, [stopWhenFunded]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ batchSize, concurrency, stopAfterAttempts, stopWhenFunded, exportFormat }));
-  }, [batchSize, concurrency, stopAfterAttempts, stopWhenFunded, exportFormat]);
+    telegramRef.current = {
+      enabled: telegramEnabled,
+      botToken: telegramBotToken,
+      chatId: telegramChatId,
+      notifyFunded: telegramNotifyFunded,
+      periodicReports: telegramPeriodicReports,
+    };
+  }, [telegramEnabled, telegramBotToken, telegramChatId, telegramNotifyFunded, telegramPeriodicReports]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      batchSize,
+      concurrency,
+      stopAfterAttempts,
+      stopWhenFunded,
+      exportFormat,
+      telegramEnabled,
+      telegramBotToken,
+      telegramChatId,
+      telegramNotifyFunded,
+      telegramPeriodicReports,
+      telegramReportIntervalSec,
+    }));
+  }, [
+    batchSize,
+    concurrency,
+    stopAfterAttempts,
+    stopWhenFunded,
+    exportFormat,
+    telegramEnabled,
+    telegramBotToken,
+    telegramChatId,
+    telegramNotifyFunded,
+    telegramPeriodicReports,
+    telegramReportIntervalSec,
+  ]);
+
+  const sendPeriodicReport = useCallback(() => {
+    const tg = telegramRef.current;
+    if (!tg.enabled || !tg.periodicReports || !tg.botToken.trim() || !tg.chatId.trim()) return;
+
+    const attemptsDelta = attemptsRef.current - lastReportAttemptsRef.current;
+    const fundedDelta = fundedRef.current - lastReportFundedRef.current;
+
+    void sendTelegramMessage(
+      { botToken: tg.botToken, chatId: tg.chatId },
+      formatScanSummary({
+        status: statusRef.current,
+        attempts: attemptsRef.current,
+        attemptsDelta,
+        fundedCount: fundedRef.current,
+        fundedDelta,
+        attemptsPerSec: attemptsPerSecRef.current,
+        recentResults: resultsRef.current.slice(0, 5),
+      })
+    ).then((res) => {
+      if (!res.ok) setTelegramStatus(`Report failed: ${res.error}`);
+    });
+
+    lastReportAttemptsRef.current = attemptsRef.current;
+    lastReportFundedRef.current = fundedRef.current;
+  }, []);
+
+  // Send scan summary to Telegram every N seconds while enabled
+  useEffect(() => {
+    if (!telegramEnabled || !telegramPeriodicReports) return;
+
+    const intervalMs = Math.max(30, telegramReportIntervalSec) * 1000;
+    const id = setInterval(sendPeriodicReport, intervalMs);
+    return () => clearInterval(id);
+  }, [telegramEnabled, telegramPeriodicReports, telegramReportIntervalSec, sendPeriodicReport]);
+
+  const notifyTelegramFunded = useCallback((result: ScanResult) => {
+    const tg = telegramRef.current;
+    if (!tg.enabled || !tg.notifyFunded || telegramNotifiedIdsRef.current.has(result.id)) return;
+
+    telegramNotifiedIdsRef.current.add(result.id);
+    void sendTelegramMessage(
+      { botToken: tg.botToken, chatId: tg.chatId },
+      formatFundedAlert(result)
+    ).then((res) => {
+      if (!res.ok) setTelegramStatus(`Alert failed: ${res.error}`);
+    });
+  }, []);
 
   const updateActivity = useCallback(() => {
     const active = scanLoopRef.current || pendingRpcRef.current > 0;
@@ -131,9 +274,11 @@ export function useStore() {
         fundedRef.current += 1;
         setFundedCount(fundedRef.current);
       }
-      return { ...r, balances: newBalances, funded, checking: !allDone };
+      const updated = { ...r, balances: newBalances, funded, checking: !allDone };
+      if (allDone && funded) notifyTelegramFunded(updated);
+      return updated;
     }));
-  }, []);
+  }, [notifyTelegramFunded]);
 
   const acquireRpcSlot = useCallback(async (signal: AbortSignal): Promise<boolean> => {
     while (!signal.aborted) {
@@ -285,6 +430,9 @@ export function useStore() {
     attemptsRef.current = 0;
     fundedRef.current = 0;
     fundedResultIdsRef.current.clear();
+    telegramNotifiedIdsRef.current.clear();
+    lastReportAttemptsRef.current = 0;
+    lastReportFundedRef.current = 0;
     scanStartRef.current = 0;
     setResults([]);
     setAttempts(0);
@@ -293,6 +441,20 @@ export function useStore() {
     setIsScanning(false);
     setStatus("idle");
   }, [invalidateScanSession]);
+
+  const testTelegram = useCallback(async () => {
+    setTelegramStatus("");
+    const result = await sendTelegramMessage(
+      { botToken: telegramBotToken, chatId: telegramChatId },
+      formatTestMessage()
+    );
+    if (result.ok) {
+      setTelegramStatus("Test message sent.");
+    } else {
+      setTelegramStatus(result.error);
+    }
+    return result.ok;
+  }, [telegramBotToken, telegramChatId]);
 
   const checkManual = useCallback(async (mnemonic: string) => {
     const wallet = walletFromMnemonic(mnemonic);
@@ -323,6 +485,15 @@ export function useStore() {
     stopAfterAttempts, setStopAfterAttempts,
     stopWhenFunded, setStopWhenFunded,
     exportFormat, setExportFormat,
+    telegramEnabled, setTelegramEnabled,
+    telegramBotToken, setTelegramBotToken,
+    telegramChatId, setTelegramChatId,
+    telegramNotifyFunded, setTelegramNotifyFunded,
+    telegramPeriodicReports, setTelegramPeriodicReports,
+    telegramReportIntervalSec, setTelegramReportIntervalSec,
+    telegramStatus,
+    testTelegram,
+    sendPeriodicReport,
     filterChain, setFilterChain,
     sortNewest, setSortNewest,
     fundedOnly, setFundedOnly,
