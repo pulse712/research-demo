@@ -1,49 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useStore } from "./useStore";
 import { exportCSV, exportJSON } from "./export";
 import { CHAINS } from "./chains";
+import type { ScanResult } from "./scanner";
 import "./App.css";
-
-/** Live scan indicator — shows the real seed currently being checked */
-function ScanningIndicator({
-  isScanning,
-  latestSeed,
-}: {
-  isScanning: boolean;
-  latestSeed: string | null;
-}) {
-  const [dotCount, setDotCount] = useState(1);
-
-  useEffect(() => {
-    if (!isScanning) return;
-    const dotTimer = setInterval(() => setDotCount((d) => (d % 3) + 1), 500);
-    return () => clearInterval(dotTimer);
-  }, [isScanning]);
-
-  if (!isScanning) return null;
-
-  return (
-    <div className="scanning-indicator">
-      <div className="scanning-header">
-        <span className="scanning-pulse" />
-        <span className="scanning-title">Scanning{".".repeat(dotCount)}</span>
-      </div>
-      <div className="scanning-seed-label">Latest seed checked</div>
-      <div className="scanning-seed">
-        {latestSeed ?? "Generating first seed…"}
-      </div>
-      <div className="scanning-chains">
-        {CHAINS.map((c, i) => (
-          <div key={c.id} className="scanning-chain-row">
-            <span className="scanning-chain-name">{c.name}</span>
-            <span className="scanning-chain-spinner" style={{ animationDelay: `${i * 0.15}s` }}>⟳</span>
-            <span className="scanning-chain-status">checking{".".repeat(dotCount)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Per-chain accent colors for the dot indicator */
 function chainColor(id: string): string {
@@ -57,6 +17,70 @@ function chainColor(id: string): string {
     btc:  "#f7931a",
   };
   return map[id] ?? "#475569";
+}
+
+function ResultCard({ result, seedNumber, isNewest }: {
+  result: ScanResult;
+  seedNumber: number;
+  isNewest: boolean;
+}) {
+  return (
+    <div className={`result-card ${result.funded ? "funded" : ""} ${result.checking ? "checking" : ""} ${isNewest ? "is-newest" : ""}`}>
+      <div className="result-top">
+        <span className="result-index">#{seedNumber.toLocaleString()}</span>
+        <span className="result-time">
+          {new Date(result.timestamp).toLocaleTimeString()}
+        </span>
+        {result.checking
+          ? <span className="checking-badge">⟳ checking…</span>
+          : result.funded
+          ? <span className="funded-badge">💰 FUNDED</span>
+          : <span className="empty-badge">○ empty</span>}
+      </div>
+
+      <div className="result-seed-label">
+        {result.checking && isNewest ? "Seed created — checking balances" : "Seed phrase"}
+      </div>
+      <div className="result-seed">{result.mnemonic}</div>
+
+      <table className="result-table">
+        <thead>
+          <tr>
+            <th>Chain</th>
+            <th>Address</th>
+            <th className="col-amount">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.balances.map((b) => (
+            <tr key={b.chain.id} className={b.funded ? "row-funded" : ""}>
+              <td className="col-chain">
+                <span className="chain-dot" style={{ background: chainColor(b.chain.id) }} />
+                {b.chain.name}
+              </td>
+              <td className="col-addr" title={b.address}>
+                {b.address
+                  ? `${b.address.slice(0, 8)}…${b.address.slice(-6)}`
+                  : "—"}
+              </td>
+              <td className="col-amount">
+                {b.balance === "..." ? (
+                  <span className="amount-checking">checking…</span>
+                ) : (
+                  <>
+                    <span className={b.funded ? "amount-funded" : "amount-zero"}>
+                      {parseFloat(b.balance).toFixed(b.chain.symbol === "BTC" ? 8 : 6)}
+                    </span>
+                    <span className="amount-symbol"> {b.chain.symbol}</span>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export default function App() {
@@ -404,76 +428,34 @@ export default function App() {
             </div>
 
             <div className="results-list">
-              <ScanningIndicator
-                isScanning={store.isScanning}
-                latestSeed={store.allResults[0]?.mnemonic ?? null}
-              />
-              {store.results.length === 0 ? (
+              {store.isScanning && store.allResults.length === 0 && (
+                <div className="result-card result-card-creating">
+                  <div className="creating-header">
+                    <span className="scanning-pulse" />
+                    <span className="creating-title">Creating first seed…</span>
+                  </div>
+                  <p className="creating-hint">New BIP39 seed will appear here instantly, then balances are checked.</p>
+                </div>
+              )}
+
+              {store.results.length === 0 && !(store.isScanning && store.allResults.length === 0) ? (
                 <div className="empty-state">
-                  {store.isScanning
-                    ? "" /* indicator already shown above */
-                    : store.allResults.length === 0
+                  {store.allResults.length === 0
                     ? "No seeds yet. Start scanning or check a seed manually."
                     : "No results match your filters."}
                 </div>
               ) : (
-                store.results.map((r) => (
-                  <div key={r.id} className={`result-card ${r.funded ? "funded" : ""}`}>
-
-                    {/* ── Top row: index, time, funded badge ── */}
-                    <div className="result-top">
-                      <span className="result-time">
-                        {new Date(r.timestamp).toLocaleTimeString()}
-                      </span>
-                      {r.funded
-                        ? <span className="funded-badge">💰 FUNDED</span>
-                        : <span className="empty-badge">○ empty</span>
-                      }
-                    </div>
-
-                    {/* ── Seed phrase ── */}
-                    <div className="result-seed-label">Seed phrase</div>
-                    <div className="result-seed">{r.mnemonic}</div>
-
-                    {/* ── Chain balance table ── */}
-                    <table className="result-table">
-                      <thead>
-                        <tr>
-                          <th>Chain</th>
-                          <th>Address</th>
-                          <th className="col-amount">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {r.balances.map((b) => (
-                          <tr key={b.chain.id} className={b.funded ? "row-funded" : ""}>
-                            <td className="col-chain">
-                              <span className="chain-dot" style={{ background: chainColor(b.chain.id) }} />
-                              {b.chain.name}
-                            </td>
-                            <td className="col-addr" title={b.address}>
-                              {b.address
-                                ? `${b.address.slice(0, 8)}…${b.address.slice(-6)}`
-                                : "—"}
-                            </td>
-                            <td className="col-amount">
-                              {b.balance === "..." ? (
-                                <span className="amount-checking">checking…</span>
-                              ) : (
-                                <>
-                                  <span className={b.funded ? "amount-funded" : "amount-zero"}>
-                                    {parseFloat(b.balance).toFixed(b.chain.symbol === "BTC" ? 8 : 6)}
-                                  </span>
-                                  <span className="amount-symbol"> {b.chain.symbol}</span>
-                                </>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))
+                store.results.map((r, i) => {
+                  const seedNumber = store.allResults.length - store.allResults.findIndex((x) => x.id === r.id);
+                  return (
+                    <ResultCard
+                      key={r.id}
+                      result={r}
+                      seedNumber={seedNumber}
+                      isNewest={i === 0 && r.checking}
+                    />
+                  );
+                })
               )}
             </div>
           </section>
